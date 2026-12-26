@@ -18,7 +18,7 @@ class TTLCache:
         return value
 
     def set(self, key, value, seconds: float):
-        if len(self._data) >= self.max_items:
+        if key not in self._data and len(self._data) >= self.max_items:
             self._data.pop(next(iter(self._data)))  # drop the oldest entry
         self._data[key] = (time.monotonic() + seconds, value)
 
