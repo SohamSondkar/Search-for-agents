@@ -25,3 +25,11 @@ class Page(BaseModel):
     sections: list[Section] = Field(default_factory=list)
     error: str | None = None
     retrieved_at: str
+
+
+class Evidence(BaseModel):
+    url: str
+    section_id: str
+    heading: str
+    quote: str
+    score: float
