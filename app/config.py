@@ -42,5 +42,11 @@ class Settings(BaseSettings):
         description="Provisional cache TTL in seconds; pending M2 confirmation",
     )
 
+    # M1 search (/find)
+    YDC_API_KEY: str = Field(default="", description="You.com API key; set it in .env")
+    SEARCH_URL: str = Field(default="https://ydc-index.io/v1/search")
+    SEARCH_TIMEOUT_SECONDS: float = Field(default=8.0, gt=0)
+    SEARCH_CANDIDATES: int = Field(default=20, ge=1, le=100)
+
 
 settings = Settings()
