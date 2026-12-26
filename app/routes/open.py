@@ -3,7 +3,7 @@ from fastapi import APIRouter
 
 from app.routes.contract import ApiError, ContractRequest
 from app.services.pages import get_page
-from app.services.slices import kind, warnings_for
+from app.services.slices import page_slices, slice_warnings
 
 router = APIRouter()
 
@@ -18,9 +18,9 @@ async def open_slice(request: OpenRequest) -> dict:
     if page.access != "ok":
         status = 404 if page.access == "not_found" else 502
         raise ApiError(status, page.access, page.error or "Page is not readable.")
-    section = next((s for s in page.sections if s.id == request.slice_id and s.text), None)
-    if section is None:
+    item = next((s for s in page_slices(page) if s.slice_id == request.slice_id), None)
+    if item is None:
         raise ApiError(404, "not_found", "No such slice.")
-    return {"slice_id": section.id, "kind": kind(section), "content": section.text,
+    return {"slice_id": item.slice_id, "kind": item.kind, "content": item.content,
             "date": page.updated[:10] if page.updated else None,
-            "warnings": warnings_for(page, [section])}
+            "warnings": slice_warnings(item)}

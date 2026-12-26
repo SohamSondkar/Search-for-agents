@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from app.dev_app import app
 from app.schemas.m2_placeholder import Page, Section
 from app.services import pages
+from app.services.slices import split_text
 from app.utils.cache import TTLCache
 
 client = TestClient(app)
@@ -42,8 +43,7 @@ def test_inspect_puts_query_match_first():
 def test_open_returns_the_requested_slice():
     result = post("/open", slice_id="s2").json()
     assert result == {"slice_id": "s2", "kind": "table", "content": "v | date\n3.12 | 2026",
-                      "date": "2026-12-08",
-                      "warnings": [{"code": "hidden_text", "detail": "Hidden text was left out."}]}
+                      "date": "2026-12-08", "warnings": []}
 
 
 def test_errors_use_contract_shape():
@@ -65,3 +65,18 @@ def test_blocked_page():
     result = post("/inspect", url=url, query="q").json()
     assert result == {"outline": [], "warnings": [{"code": "blocked", "detail": "HTTP 403"}]}
     assert post("/open", url=url, slice_id="s1").json()["error"]["code"] == "blocked"
+
+
+def test_hidden_text_is_a_separate_untrusted_slice():
+    ids = [s["slice_id"] for s in post("/inspect", query="secret").json()["outline"]]
+    assert ids[0] == "s2.h"
+    result = post("/open", slice_id="s2.h").json()
+    assert (result["kind"], result["content"]) == ("hidden", "secret")
+    assert result["warnings"][0]["code"] == "injection_risk"
+
+
+def test_long_text_is_split_without_losing_words():
+    text = "\n".join(f"row {n} | value {n}" for n in range(100))
+    parts = split_text(text, 200)
+    assert all(len(part) <= 200 for part in parts)
+    assert "\n".join(parts) == text
