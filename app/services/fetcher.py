@@ -40,9 +40,8 @@ async def _safe_ips(url: httpx.URL) -> list[str]:
     return addresses
 
 
-def _verify_peer(response: httpx.Response, addresses: list[str]) -> None:
+def _verify_peer(stream, addresses: list[str]) -> None:
     """Fail closed unless the socket's peer is one of the validated addresses."""
-    stream = response.extensions.get("network_stream")
     peer = stream.get_extra_info("server_addr") if stream else None
     allowed = {ipaddress.ip_address(a) for a in addresses}
     if not peer or ipaddress.ip_address(peer[0]) not in allowed:
@@ -68,13 +67,20 @@ async def _download(url: str, transport, timeout: float, cookie: str | None = No
             # The cookie goes only to the origin the caller asked for.
             if cookie and _origin(target) == _origin(httpx.URL(cookie_url)):
                 headers["Cookie"] = cookie
+
+            async def trace(event: str, info: dict) -> None:
+                # Runs after TCP connect, before TLS and any request bytes.
+                if event == "connection.connect_tcp.complete":
+                    _verify_peer(info["return_value"], addresses)
+
             request = client.build_request(
                 "GET", target.copy_with(host=addresses[0]),
                 headers=headers,
-                extensions={"sni_hostname": target.host})
+                extensions={"sni_hostname": target.host, "trace": trace})
             response = await client.send(request, stream=True)
             try:
-                _verify_peer(response, addresses)
+                # Second check: still fails closed if the connect event never ran.
+                _verify_peer(response.extensions.get("network_stream"), addresses)
                 status = response.status_code
                 if status in (301, 302, 303, 307, 308) and "location" in response.headers:
                     current = str(target.join(response.headers["location"]))

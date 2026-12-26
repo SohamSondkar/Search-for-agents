@@ -1,10 +1,11 @@
 """Peer verification, timeouts, account handling and cache isolation."""
 import asyncio
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ssl
 
+import certifi
 import httpx
 import pytest
+import trustme
 
 from app.config import settings
 from app.schemas.models import AccountCredentials, OpenRequest, Page
@@ -31,20 +32,14 @@ def test_missing_peer_information_is_refused():
         asyncio.run(fetcher.load_page("https://example.com/", transport=httpx.MockTransport(ok)))
 
 
-@pytest.mark.parametrize("validated,safe", [("127.0.0.1", True), ("127.0.0.2", False)])
-def test_peer_check_with_a_real_socket(monkeypatch, validated, safe):
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain")
-            self.end_headers()
-            self.wfile.write(b"hello")
-
-        def log_message(self, *args):
-            pass
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+def fetch_from_local_server(monkeypatch, tmp_path, scheme, *, peer="127.0.0.1",
+                            cert_name="example.test", trusted=True):
+    """Real sockets and real TLS. Only DNS and the URL check are replaced."""
+    ca = trustme.CA()
+    ca_file = tmp_path / "ca.pem"
+    (ca if trusted else trustme.CA()).cert_pem.write_to_path(str(ca_file))
+    monkeypatch.setattr(certifi, "where", lambda: str(ca_file))
+    received, names = bytearray(), []
 
     async def addresses(url):
         return ["127.0.0.1"]
@@ -52,17 +47,72 @@ def test_peer_check_with_a_real_socket(monkeypatch, validated, safe):
     real_verify = fetcher._verify_peer
     monkeypatch.setattr(fetcher, "check_url", lambda url: None)
     monkeypatch.setattr(fetcher, "_safe_ips", addresses)
-    monkeypatch.setattr(fetcher, "_verify_peer", lambda r, _: real_verify(r, [validated]))
-    url = f"http://127.0.0.1:{server.server_port}/"
-    try:
-        if safe:
-            assert asyncio.run(fetcher.load_page(url)).sections[0].text == "hello"
-        else:
-            with pytest.raises(UnsafeURLError):
-                asyncio.run(fetcher.load_page(url))
-    finally:
-        server.shutdown()
-        server.server_close()
+    monkeypatch.setattr(fetcher, "_verify_peer", lambda s, _: real_verify(s, [peer]))
+
+    async def run():
+        closed = asyncio.Event()
+
+        async def serve(reader, writer):
+            try:
+                data = await reader.read(65536)
+                received.extend(data)
+                if data:
+                    writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n"
+                                 b"Content-Length: 5\r\nConnection: close\r\n\r\nhello")
+                    await writer.drain()
+            except OSError:
+                pass
+            finally:
+                writer.close()
+                closed.set()
+
+        context = None
+        if scheme == "https":
+            context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            ca.issue_cert(cert_name).configure_cert(context)
+            context.sni_callback = lambda sock, name, ctx: names.append(name)
+        server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            return await fetcher.load_page(f"{scheme}://example.test:{port}/")
+        finally:
+            try:
+                await asyncio.wait_for(closed.wait(), 0.5)
+            except asyncio.TimeoutError:
+                pass  # a failed TLS handshake never reaches serve()
+            server.close()
+
+    return run, received, names
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_mismatched_peer_receives_zero_bytes(monkeypatch, tmp_path, scheme):
+    # A raw TCP server, so TLS handshake bytes would be counted too.
+    run, received, _ = fetch_from_local_server(
+        monkeypatch, tmp_path, "http", peer="127.0.0.2")
+    if scheme == "https":
+        real_load = fetcher.load_page
+        monkeypatch.setattr(fetcher, "load_page",
+                            lambda url: real_load(url.replace("http:", "https:")))
+    with pytest.raises(UnsafeURLError):
+        asyncio.run(run())
+    assert received == b""
+
+
+def test_https_verifies_the_original_hostname(monkeypatch, tmp_path):
+    run, received, names = fetch_from_local_server(monkeypatch, tmp_path, "https")
+    page = asyncio.run(run())
+    assert page.sections[0].text == "hello"
+    assert names == ["example.test"]
+    assert b"Host: example.test:" in received
+
+
+@pytest.mark.parametrize("problem", [{"cert_name": "other.test"}, {"trusted": False}])
+def test_https_rejects_a_bad_certificate(monkeypatch, tmp_path, problem):
+    run, received, _ = fetch_from_local_server(monkeypatch, tmp_path, "https", **problem)
+    page = asyncio.run(run())
+    assert (page.access, page.error) == ("error", "ConnectError")
+    assert received == b""
 
 
 @pytest.mark.parametrize("large,expected", [(False, 20.0), (True, 60.0)])

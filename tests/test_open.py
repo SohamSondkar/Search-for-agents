@@ -81,7 +81,7 @@ def test_hidden_text_is_a_separate_untrusted_slice():
     assert ids[0] == "s2.h"
     result = post("/open", slice_id="s2.h").json()
     assert (result["kind"], result["content"]) == ("section", "secret")
-    assert result["warnings"][0]["code"] == "injection"
+    assert [w["code"] for w in result["warnings"]] == ["other"]
 
 
 def test_long_text_is_split_without_losing_words():
