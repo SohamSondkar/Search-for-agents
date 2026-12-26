@@ -5,8 +5,14 @@ from datetime import datetime
 
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from dateutil import parser as dates
+from pydantic import Field
 
-from app.schemas.m2_placeholder import Section
+from app.schemas.models import Section
+
+
+class ParsedSection(Section):
+    """Shared Section plus the hidden (untrusted) text found inside it."""
+    hidden_text: list[str] = Field(default_factory=list)
 
 _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _SKIP = {"script", "style", "noscript", "svg", "iframe", "nav", "footer", "aside", "button"}
@@ -136,7 +142,7 @@ def parse_html(html: str) -> tuple[str, str | None, str | None, list[Section]]:
     for heading, level, visible, hidden in found:
         text = _clean("".join(visible))
         if heading or text or hidden:
-            sections.append(Section(id=f"s{len(sections) + 1}", heading=heading,
+            sections.append(ParsedSection(id=f"s{len(sections) + 1}", heading=heading,
                                     level=level, text=text, hidden_text=hidden))
 
     updated = updated or _text_date("\n".join(s.text for s in sections[:2]))

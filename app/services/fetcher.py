@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from app.schemas.m2_placeholder import Page, Section
+from app.schemas.models import Page, Section
 from app.services.parsing import parse_html
 from app.services.rendering import render
 from app.utils.url_safety import DNSResolutionError, check_url
@@ -137,5 +137,5 @@ async def load_page(url: str, *, transport: httpx.AsyncBaseTransport | None = No
     access = "ok"
     if chars < 500 and 'type="password"' in body.lower():
         access = "login_required"
-    return Page(url=final_url, title=title, access=access, rendered=rendered, updated=updated,
+    return Page(url=final_url, title=title, access=access, rendered=rendered, updated=updated[:10] if updated else None,
                 version=version, sections=sections, retrieved_at=now)

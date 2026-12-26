@@ -1,17 +1,10 @@
-"""Shared pieces of the official agent-search/1 contract."""
-from typing import Literal
-
+"""Errors in the official contract shape."""
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
 
+from app.schemas.models import ErrorDetail, ErrorResponse
 from app.utils.url_safety import UnsafeURLError
-
-
-class ContractRequest(BaseModel):
-    contract: Literal["agent-search/1"]
-    url: str
 
 
 class ApiError(Exception):
@@ -20,19 +13,20 @@ class ApiError(Exception):
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    body = ErrorResponse(error=ErrorDetail(code=code, message=message))
+    return JSONResponse(body.model_dump(), status_code=status)
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    """M4: call this on the real app."""
     @app.exception_handler(ApiError)
     async def api_error(request: Request, exc: ApiError):
         return _error(exc.status, exc.code, exc.message)
 
     @app.exception_handler(UnsafeURLError)
     async def unsafe(request: Request, exc: UnsafeURLError):
-        return _error(400, "unsafe_url", str(exc))
+        return _error(400, "blocked", str(exc))
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request: Request, exc: RequestValidationError):
-        return _error(400, "invalid_request", "Missing or invalid request fields.")
+        # Never echo the request: it may contain account credentials.
+        return _error(400, "unsupported", "Missing or invalid request fields.")

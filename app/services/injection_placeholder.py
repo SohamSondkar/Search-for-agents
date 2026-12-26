@@ -1,9 +1,15 @@
-"""TEMPORARY stand-in for M3's injection check. Finds nothing.
-
-Proposed interface: offsets are character positions in `text`.
-"""
+"""TEMPORARY stand-in for M3's app/services/security.py. Finds nothing."""
+from dataclasses import dataclass
 
 
-def check_injection(text: str) -> list[dict]:
-    """Return flags like {"reason": str, "start": int, "end": int}."""
+@dataclass
+class SecurityFlag:
+    reason: str
+    start: int  # inclusive offset in the slice content
+    end: int  # exclusive
+    category: str
+    confidence: float
+
+
+def check_injection(text: str) -> list[SecurityFlag]:
     return []

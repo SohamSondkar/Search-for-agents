@@ -1,8 +1,0 @@
-httpx
-beautifulsoup4
-pydantic
-pytest
-fastapi
-uvicorn
-python-dateutil
-playwright

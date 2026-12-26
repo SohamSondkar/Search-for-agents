@@ -32,7 +32,7 @@ def html(body, status=200):
 
 def test_sections_dates_and_hidden_text():
     page = load(html(DOCS))
-    assert (page.access, page.version, page.updated) == ("ok", "3.12", "2026-12-08")
+    assert (page.access, page.version, str(page.updated)) == ("ok", "3.12", "2026-12-08")
     assert [s.heading for s in page.sections] == ["Widget", "Install"]
     assert page.sections[0].text == "Intro text."
     assert page.sections[1].text == "pip install widget"

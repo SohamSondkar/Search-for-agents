@@ -1,9 +1,10 @@
 """Cached page loading shared by /inspect and /open, so section IDs match."""
-from app.schemas.m2_placeholder import Page
+from app.config import settings
+from app.schemas.models import Page
 from app.services.fetcher import load_page
 from app.utils.cache import TTLCache
 
-_cache = TTLCache()
+_cache = TTLCache(ttl=settings.CACHE_TTL_SECONDS)
 
 
 async def get_page(url: str) -> Page:
