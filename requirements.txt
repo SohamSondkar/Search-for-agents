@@ -13,3 +13,9 @@ httpx>=0.24.0
 
 # Production utilities
 python-dotenv>=1.0.0
+
+# M2 fetching and parsing
+beautifulsoup4>=4.12
+python-dateutil>=2.8
+playwright>=1.48
+trustme>=1.1  # tests only: local HTTPS certificates
