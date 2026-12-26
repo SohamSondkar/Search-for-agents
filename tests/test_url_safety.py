@@ -168,3 +168,25 @@ def test_malformed_dns_results_fail_closed(monkeypatch, results):
     monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: results)
     with pytest.raises(DNSResolutionError, match="malformed data"):
         check_url("https://example.com/")
+
+
+@pytest.mark.parametrize("url", [
+    "http://224.0.0.1/",
+    "http://233.252.0.1/",
+    "http://239.255.255.250/",
+    "http://[ff02::1]/",
+    "http://[ff0e::1]/",
+    "http://[::ffff:224.0.0.1]/",
+])
+def test_multicast_literals_are_rejected(url):
+    with pytest.raises(UnsafeURL):
+        check_url(url)
+
+
+@pytest.mark.parametrize("address", ["233.252.0.1", "ff0e::1"])
+def test_hostname_resolving_to_multicast_is_rejected(monkeypatch, address):
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: [
+        (family, socket.SOCK_STREAM, 6, "", (address, 80))])
+    with pytest.raises(UnsafeURL):
+        check_url("http://multicast.example/")
