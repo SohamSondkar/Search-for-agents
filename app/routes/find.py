@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from itertools import zip_longest
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 
 from app.config import Settings, settings as shared_settings
@@ -14,6 +14,7 @@ from app.services.search import SearchError, search
 from app.utils.find_cache import TTLCache
 
 MAX_RESULTS = 10
+MAX_REPLY_BYTES = 64 * 1024  # official limit for a /find reply
 router = APIRouter()
 cache = TTLCache()
 
@@ -50,8 +51,20 @@ async def find(request: FindRequest, settings: Settings = Depends(get_settings))
     ranked = rank(query, hits, role=request.role)
     if request.freshness:
         ranked = apply_freshness(ranked, request.freshness.max_age_days)
-    ranked = [r for r in ranked if len(r.url) <= 2000]  # keeps the reply under 64 KiB
-    return FindResponse(results=[to_result(query, r) for r in ranked[:MAX_RESULTS]])
+    ranked = [r for r in ranked if len(r.url) <= 2000]  # one huge URL is no use to an agent
+    items = [to_result(query, r) for r in ranked[:MAX_RESULTS]]
+    # send the very bytes that were measured
+    return Response(content=serialize_within_limit(items), media_type="application/json")
+
+
+def serialize_within_limit(items: list[FindResultItem]) -> bytes:
+    """JSON for the reply, dropping the lowest-ranked results until it fits."""
+    kept = list(items)
+    while True:
+        body = FindResponse(results=kept).model_dump_json().encode("utf-8")
+        if len(body) <= MAX_REPLY_BYTES or not kept:
+            return body
+        kept.pop()
 
 
 async def gather_hits(query: str, focus: str, settings: Settings) -> list[SearchHit]:
