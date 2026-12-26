@@ -17,11 +17,15 @@ AI-powered search engine for coding agents, delivering precise, verified, and ev
    ```bash
    .venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
-3. Copy `.env.example` to `.env` and set `YDC_API_KEY` (never commit `.env`):
+3. Install Playwright's Chromium browser binary (for JS-rendered page fallback):
+   ```bash
+   .venv\Scripts\python.exe -m playwright install chromium
+   ```
+4. Copy `.env.example` to a local `.env` and set `YDC_API_KEY` to the shared team key provided privately by the team lead (never commit `.env` or expose keys):
    ```bash
    cp .env.example .env
    ```
-4. Start the backend server (`http://127.0.0.1:8787`):
+5. Start the backend server (`http://127.0.0.1:8787`):
    ```bash
    .venv\Scripts\python.exe server.py --port 8787
    ```
@@ -59,3 +63,9 @@ AI-powered search engine for coding agents, delivering precise, verified, and ev
 
 - **Backend suite**: `.venv\Scripts\python.exe -m pytest tests/ -q`
 - **Frontend unit tests**: `cd frontend && npm test`
+- **Local benchmark smoke check** (Bash + Node.js 22+ + `YDC_API_KEY` in `.env`):
+  ```bash
+  ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" PORT=8787 QUERY="Python asyncio" MODE=check bash run-benchmark.sh
+  ```
+
+See [TEAM_HANDOFF.md](TEAM_HANDOFF.md) for full team onboarding, module ownership, known limitations, Git workflow, and benchmark mode rules (`MODE=check`, `MODE=practice`, `MODE=final`).

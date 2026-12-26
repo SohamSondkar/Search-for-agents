@@ -34,5 +34,5 @@ app/
 ```
 
 ## Development
-- Run tests: `pytest tests/`
-- Run dev server: `uvicorn app.main:app --reload`
+- Run tests: `.venv\Scripts\python.exe -m pytest tests/`
+- Run dev server: `.venv\Scripts\python.exe server.py --port 8787` (or `uvicorn app.main:app --host 127.0.0.1 --port 8787 --reload`)
