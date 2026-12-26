@@ -22,8 +22,21 @@ def fake_dns(monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
 
 
-def load(handler, url="https://example.com/docs"):
-    return asyncio.run(fetcher.load_page(url, transport=httpx.MockTransport(handler)))
+class Peer:
+    def __init__(self, ip):
+        self.ip = ip
+
+    def get_extra_info(self, name):
+        return (self.ip, 443) if name == "server_addr" else None
+
+
+def load(handler, url="https://example.com/docs", peer=None, **kwargs):
+    def connected(request):
+        response = handler(request)
+        response.extensions["network_stream"] = Peer(peer or request.url.host)
+        return response
+    return asyncio.run(fetcher.load_page(
+        url, transport=httpx.MockTransport(connected), **kwargs))
 
 
 def html(body, status=200):

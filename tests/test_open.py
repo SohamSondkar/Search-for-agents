@@ -1,22 +1,29 @@
 """Contract tests for /inspect and /open."""
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.dev_app import app
+from app.routes.contract import install_error_handlers
+from app.routes.inspect import router as inspect_router
+from app.routes.open import router as open_router
 from app.schemas.models import Page
 from app.services import pages, slices
-from app.services.injection_placeholder import SecurityFlag
+from app.services.security import SecurityCategory, SecurityFlag
 from app.services.parsing import ParsedSection
 from app.services.slices import split_text
 from app.utils.cache import TTLCache
 
+app = FastAPI()
+install_error_handlers(app)
+app.include_router(inspect_router)
+app.include_router(open_router)
 client = TestClient(app)
 BASE = {"contract": "agent-search/1", "url": "https://example.com/w"}
 
 
 @pytest.fixture(autouse=True)
 def fake_page(monkeypatch):
-    async def fake_load(url):
+    async def fake_load(url, **kwargs):
         if url.endswith("blocked"):
             return Page(url=url, access="blocked", error="HTTP 403", retrieved_at="2026-12-26T00:00:00Z")
         sections = [
@@ -85,7 +92,7 @@ def test_long_text_is_split_without_losing_words():
 
 
 def test_security_flags_become_warnings_and_content_is_unchanged(monkeypatch):
-    flag = SecurityFlag("Looks like an instruction", 0, 6, "instruction", 0.9)
+    flag = SecurityFlag("Looks like an instruction", 0, 6, SecurityCategory.INSTRUCTION_OVERRIDE, 0.9)
     monkeypatch.setattr(slices, "check_injection", lambda text: [flag])
     result = post("/open", slice_id="s1").json()
     assert result["content"] == "Widget is a tool."

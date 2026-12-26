@@ -10,7 +10,7 @@ router = APIRouter()
 
 @router.post("/inspect", response_model=InspectResponse)
 async def inspect(request: InspectRequest) -> InspectResponse:
-    page = await get_page(request.url)
+    page = await get_page(request.url, request.account)
     return InspectResponse(
         outline=outline(page, request.query) if page.access == "ok" else [],
         warnings=page_warnings(page))

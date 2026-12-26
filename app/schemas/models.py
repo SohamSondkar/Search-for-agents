@@ -120,6 +120,9 @@ class AccountCredentials(BaseModel):
             f"login_url={self.login_url!r}, password='***', cookie='***')"
         )
 
+    def __str__(self) -> str:
+        return repr(self)
+
 
 class WarningItem(BaseModel):
     """Standardized warning in /inspect and /open replies: {code, detail}."""

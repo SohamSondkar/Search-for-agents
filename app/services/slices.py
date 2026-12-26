@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass, field
 
 from app.schemas.models import OutlineSlice, Page, WarningItem
-from app.services.injection_placeholder import SecurityFlag, check_injection
+from app.services.security import SecurityFlag, check_injection
 
 MAX_SLICE_CHARS = 4000
 MAX_SLICES = 150  # keeps /inspect well under 64 KiB
