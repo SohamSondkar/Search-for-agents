@@ -1,5 +1,6 @@
 """Peer verification, timeouts, account handling and cache isolation."""
 import asyncio
+import logging
 import ssl
 
 import certifi
@@ -33,7 +34,7 @@ def test_missing_peer_information_is_refused():
 
 
 def fetch_from_local_server(monkeypatch, tmp_path, scheme, *, peer="127.0.0.1",
-                            cert_name="example.test", trusted=True):
+                            cert_name="example.test", trusted=True, account=None):
     """Real sockets and real TLS. Only DNS and the URL check are replaced."""
     ca = trustme.CA()
     ca_file = tmp_path / "ca.pem"
@@ -74,7 +75,9 @@ def fetch_from_local_server(monkeypatch, tmp_path, scheme, *, peer="127.0.0.1",
         server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context)
         port = server.sockets[0].getsockname()[1]
         try:
-            return await fetcher.load_page(f"{scheme}://example.test:{port}/")
+            url = f"{scheme}://example.test:{port}/"
+            options = {"account": account} if account else {}
+            return await fetcher.load_page(url, **options)
         finally:
             try:
                 await asyncio.wait_for(closed.wait(), 0.5)
@@ -115,7 +118,7 @@ def test_https_rejects_a_bad_certificate(monkeypatch, tmp_path, problem):
     assert received == b""
 
 
-@pytest.mark.parametrize("large,expected", [(False, 20.0), (True, 60.0)])
+@pytest.mark.parametrize("large,expected", [(False, 15.0), (True, 55.0)])
 def test_timeout_comes_from_settings(large, expected):
     seen = []
 
@@ -131,7 +134,8 @@ def test_slow_page_times_out(monkeypatch):
     async def slow(*args, **kwargs):
         await asyncio.sleep(1)
 
-    monkeypatch.setattr(settings, "REQUEST_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(settings, "REQUEST_TIMEOUT_SECONDS",
+                        fetcher.PROCESSING_RESERVE_SECONDS + 0.01)
     monkeypatch.setattr(fetcher, "_download", slow)
     assert load(ok).access == "timeout"
 
@@ -192,3 +196,13 @@ def test_credentials_are_masked():
     request = OpenRequest(**BASE, slice_id="s1", account=ACCOUNT)
     for text in (repr(ACCOUNT), str(ACCOUNT), f"{ACCOUNT}", repr(request), str(request)):
         assert "SECRET" not in text
+
+
+def test_credentials_are_not_logged(monkeypatch, tmp_path, caplog):
+    caplog.set_level(logging.DEBUG)
+    run, received, _ = fetch_from_local_server(
+        monkeypatch, tmp_path, "https", account=ACCOUNT)
+    asyncio.run(run())
+    assert b"sid=CK-SECRET" in received  # the cookie really was sent
+    assert "httpcore" in {r.name.split(".")[0] for r in caplog.records}
+    assert "SECRET" not in caplog.text

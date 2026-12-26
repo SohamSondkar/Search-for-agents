@@ -15,6 +15,8 @@ from app.utils.url_safety import DNSResolutionError, UnsafeURL, check_url
 
 MAX_BYTES = 8_000_000
 MAX_REDIRECTS = 5
+# Kept back from the endpoint limit for parsing, checks and the response.
+PROCESSING_RESERVE_SECONDS = 5.0
 USER_AGENT = "search-for-agents/0.1"
 
 
@@ -120,8 +122,9 @@ async def load_page(url: str, *, account: AccountCredentials | None = None,
     """Fetch and parse a page. Raises UnsafeURLError; other failures go in Page."""
     now = datetime.now(timezone.utc).isoformat()
     started = time.monotonic()
-    budget = (settings.LARGE_SOURCE_TIMEOUT_SECONDS if large_source
-              else settings.REQUEST_TIMEOUT_SECONDS)
+    limit = (settings.LARGE_SOURCE_TIMEOUT_SECONDS if large_source
+             else settings.REQUEST_TIMEOUT_SECONDS)
+    budget = limit - PROCESSING_RESERVE_SECONDS  # fetching and rendering only
     # Only a supplied cookie is used. Login flows are provider-specific and none
     # is implemented, so username, password and login_url are not sent anywhere.
     cookie = account.cookie if account else None
