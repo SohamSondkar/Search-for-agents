@@ -3,6 +3,7 @@ from fastapi import APIRouter
 
 from app.routes.contract import ApiError
 from app.schemas.models import OpenRequest, OpenResponse, WarningItem
+from app.services.limits import open_response
 from app.services.pages import get_page
 from app.services.slices import page_slices, slice_warnings
 
@@ -28,5 +29,6 @@ async def open_slice(request: OpenRequest) -> OpenResponse:
     item = next((s for s in page_slices(page) if s.slice_id == request.slice_id), None)
     if item is None:
         raise ApiError(404, "not_found", "No such slice.")
-    return OpenResponse(slice_id=item.slice_id, kind=item.kind, content=item.content,
-                        date=page.updated, warnings=slice_warnings(item))
+    return open_response(OpenResponse(
+        slice_id=item.slice_id, kind=item.kind, content=item.content,
+        date=page.updated, warnings=slice_warnings(item)))

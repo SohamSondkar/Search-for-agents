@@ -10,7 +10,6 @@ from app.schemas.models import OutlineSlice, Page, WarningItem
 from app.services.security import SecurityFlag, check_injection
 
 MAX_SLICE_CHARS = 4000
-MAX_SLICES = 150  # keeps /inspect well under 64 KiB
 MAX_TITLE = 120
 
 
@@ -95,7 +94,7 @@ def outline(page: Page, query: str) -> list[OutlineSlice]:
     slices.sort(key=lambda s: (-len(wanted & _words(f"{s.title} {s.content}")), s.is_hidden))
     return [OutlineSlice(slice_id=s.slice_id, kind=s.kind, title=s.title,
                          tokens=max(1, len(s.content) // 4))  # rough estimate
-            for s in slices[:MAX_SLICES]]
+            for s in slices]
 
 
 def page_warnings(page: Page) -> list[WarningItem]:

@@ -13,7 +13,7 @@ class ApiError(Exception):
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
-    body = ErrorResponse(error=ErrorDetail(code=code, message=message))
+    body = ErrorResponse(error=ErrorDetail(code=code, message=message[:300]))
     return JSONResponse(body.model_dump(), status_code=status)
 
 
