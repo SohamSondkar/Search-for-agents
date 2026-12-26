@@ -13,3 +13,5 @@ httpx>=0.24.0
 
 # Production utilities
 python-dotenv>=1.0.0
+# Fake web replies in tests
+respx
