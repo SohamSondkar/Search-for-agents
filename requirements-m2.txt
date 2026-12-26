@@ -2,3 +2,5 @@ httpx
 beautifulsoup4
 pydantic
 pytest
+fastapi
+uvicorn
