@@ -3,7 +3,8 @@ import json
 import re
 from datetime import datetime
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
+from dateutil import parser as dates
 
 from app.schemas.m2_placeholder import Section
 
@@ -11,11 +12,40 @@ _HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 _SKIP = {"script", "style", "noscript", "svg", "iframe", "nav", "footer", "aside", "button"}
 _BLOCKS = {"p", "div", "li", "tr", "br", "pre", "ul", "ol", "table", "section",
            "article", "blockquote", "dt", "dd"}
-_HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
+_HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?![.\d])"
+    r"|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|!|$)", re.I)
+_MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
+_DATE = rf"(\d{{4}}-\d\d-\d\d|\d{{1,2}} {_MONTH},? \d{{4}}|{_MONTH} \d{{1,2}},? \d{{4}})"
 
 
-def _is_hidden(tag: Tag) -> bool:
-    return (tag.name == "template" or tag.has_attr("hidden")
+def _text_date(text: str) -> str | None:
+    """A labelled date written on the page, such as 'Last updated: 8 May 2026'."""
+    for label in (r"(?:last[ -]updated|last[ -]modified|updated)", r"published"):
+        match = re.search(rf"\b{label}(?: on)?\s*:?\s*{_DATE}", text, re.I)
+        if match:
+            try:
+                return dates.parse(match.group(1)).date().isoformat()
+            except (ValueError, OverflowError):
+                pass
+    return None
+
+
+def _hidden_selectors(soup: BeautifulSoup) -> set[str]:
+    """Simple .class and #id rules in <style> blocks that hide content."""
+    found: set[str] = set()
+    for style in soup.find_all("style"):
+        css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", style.string or "")
+        for selectors, rules in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if _HIDDEN_STYLE.search(rules.strip()):
+                found.update(s.strip() for s in selectors.split(",")
+                             if re.fullmatch(r"\s*[.#][\w-]+\s*", s))
+    return found
+
+
+def _is_hidden(tag: Tag, selectors: set[str]) -> bool:
+    names = {f".{c}" for c in tag.get("class", [])} | {f"#{tag.get('id')}"}
+    return (bool(names & selectors) or tag.name == "template" or tag.has_attr("hidden")
             or str(tag.get("aria-hidden", "")).lower() == "true"
             or bool(_HIDDEN_STYLE.search(str(tag.get("style", "")))))
 
@@ -63,6 +93,7 @@ def parse_html(html: str) -> tuple[str, str | None, str | None, list[Section]]:
     updated = _page_date(soup)
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     root = soup.find("main") or soup.body or soup
+    selectors = _hidden_selectors(soup)
 
     # Each entry: [heading, level, visible parts, hidden parts]
     found: list[list] = [["", 0, [], []]]
@@ -70,10 +101,15 @@ def parse_html(html: str) -> tuple[str, str | None, str | None, list[Section]]:
     def walk(node: Tag, in_pre: bool = False) -> None:
         for child in node.children:
             if isinstance(child, NavigableString):
-                if type(child) is not NavigableString:  # comments, doctype
+                if isinstance(child, Comment):
+                    note = " ".join(child.split())
+                    if len(note.split()) >= 4 and not note.startswith("[if"):
+                        found[-1][3].append(note)
+                    continue
+                if type(child) is not NavigableString:  # doctype etc.
                     continue
                 found[-1][2].append(str(child) if in_pre else re.sub(r"\s+", " ", str(child)))
-            elif _is_hidden(child):
+            elif _is_hidden(child, selectors):
                 for junk in child.find_all(["script", "style"]):
                     junk.extract()
                 text = child.get_text(" ", strip=True)
@@ -103,6 +139,7 @@ def parse_html(html: str) -> tuple[str, str | None, str | None, list[Section]]:
             sections.append(Section(id=f"s{len(sections) + 1}", heading=heading,
                                     level=level, text=text, hidden_text=hidden))
 
+    updated = updated or _text_date("\n".join(s.text for s in sections[:2]))
     first = next((s.heading for s in sections if s.level == 1), "")
     match = re.search(r"(?<![\d.])\d+\.\d+(?:\.\d+)?(?![\d.])", f"{title} | {first}")
     return title or first, updated, match.group() if match else None, sections

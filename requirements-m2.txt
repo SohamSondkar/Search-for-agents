@@ -4,3 +4,5 @@ pydantic
 pytest
 fastapi
 uvicorn
+python-dateutil
+playwright

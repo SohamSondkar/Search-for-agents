@@ -1,17 +1,20 @@
-"""load_page(): safe HTTP fetch plus parsing. Playwright fallback comes later."""
+"""load_page(): safe HTTP fetch plus parsing. Playwright only for near-empty pages."""
 import asyncio
 import ipaddress
 import socket
+import time
 from datetime import datetime, timezone
 
 import httpx
 
 from app.schemas.m2_placeholder import Page, Section
 from app.services.parsing import parse_html
+from app.services.rendering import render
 from app.utils.url_safety import DNSResolutionError, check_url
 
-MAX_BYTES = 2_000_000
-TIMEOUT = 10.0
+MAX_BYTES = 8_000_000
+TIMEOUT = 15.0
+TOTAL_TIMEOUT = 18.0  # the contract allows 20 seconds per call
 MAX_REDIRECTS = 5
 USER_AGENT = "search-for-agents/0.1"
 
@@ -38,7 +41,7 @@ async def _safe_ip(url: httpx.URL) -> str:
     return addresses[0]
 
 
-async def _download(url: str, transport) -> tuple[str, str, str]:
+async def _download(url: str, transport, scripts: bool = False) -> tuple[str, str, str]:
     """Return (final_url, content_type, body), checking every redirect."""
     current = url
     for _ in range(MAX_REDIRECTS + 1):
@@ -67,7 +70,10 @@ async def _download(url: str, transport) -> tuple[str, str, str]:
                 if status >= 300:
                     raise _FetchError("error", f"HTTP {status}")
                 kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
-                if kind not in ("text/html", "application/xhtml+xml", "text/plain"):
+                allowed = ["text/html", "application/xhtml+xml", "text/plain"]
+                if scripts:  # files a rendered page asks for
+                    allowed += ["application/javascript", "text/javascript", "application/json"]
+                if kind not in allowed:
                     raise _FetchError("unsupported", f"Content type {kind or 'missing'}")
                 body = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -87,12 +93,13 @@ async def _download(url: str, transport) -> tuple[str, str, str]:
 async def load_page(url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> Page:
     """Fetch and parse a page. Raises UnsafeURLError; other failures go in Page."""
     now = datetime.now(timezone.utc).isoformat()
+    started = time.monotonic()
 
     def failed(access: str, reason: str) -> Page:
         return Page(url=url, access=access, error=reason, retrieved_at=now)
 
     try:
-        final_url, kind, body = await asyncio.wait_for(_download(url, transport), TIMEOUT)
+        final_url, kind, body = await asyncio.wait_for(_download(url, transport), TOTAL_TIMEOUT)
     except _FetchError as exc:
         return failed(exc.access, exc.reason)
     except (asyncio.TimeoutError, httpx.TimeoutException):
@@ -106,8 +113,29 @@ async def load_page(url: str, *, transport: httpx.AsyncBaseTransport | None = No
 
     title, updated, version, sections = parse_html(body)
     chars = sum(len(s.text) for s in sections)
+    rendered = False
+    remaining = TOTAL_TIMEOUT - (time.monotonic() - started)
+    if chars < 200 and "<script" in body.lower() and remaining > 3:
+        fetched = (final_url, kind, body)
+
+        async def fetch_for_browser(u: str):
+            if u == final_url:  # already downloaded
+                return fetched
+            return await _download(u, transport, scripts=True)
+
+        try:
+            html = await asyncio.wait_for(render(
+                final_url, fetch_for_browser,
+                min(remaining, 8)), remaining)
+            result = parse_html(html)
+            new_chars = sum(len(s.text) for s in result[3])
+            if new_chars > chars:
+                title, updated, version, sections = result
+                body, chars, rendered = html, new_chars, True
+        except Exception:
+            pass  # keep the plain HTTP result
     access = "ok"
     if chars < 500 and 'type="password"' in body.lower():
         access = "login_required"
-    return Page(url=final_url, title=title, access=access, updated=updated,
+    return Page(url=final_url, title=title, access=access, rendered=rendered, updated=updated,
                 version=version, sections=sections, retrieved_at=now)
