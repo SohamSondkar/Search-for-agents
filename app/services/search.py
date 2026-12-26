@@ -41,6 +41,11 @@ async def search(query: str, limit: int, settings: Settings) -> list[SearchHit]:
     raise SearchError(problem)
 
 
+def clean_text(text: str) -> str:
+    """Swap characters that cannot be written as UTF-8 for "?"."""
+    return text.encode("utf-8", "replace").decode("utf-8")
+
+
 def parse_results(data) -> list[SearchHit]:
     """Read web and news results, skipping anything malformed."""
     results = data.get("results") if isinstance(data, dict) else None
@@ -53,14 +58,14 @@ def parse_results(data) -> list[SearchHit]:
             if not isinstance(item, dict):
                 continue
             url = item.get("url")
-            if not isinstance(url, str) or not _is_web_url(url):
+            if not isinstance(url, str) or url != clean_text(url) or not _is_web_url(url):
                 continue
             published = item.get("page_age")
             hits.append(SearchHit(
-                title=str(item.get("title") or url),
+                title=clean_text(str(item.get("title") or url)),
                 url=url,
-                snippet=build_snippet(item.get("snippets"), item.get("description")),
-                published=published if isinstance(published, str) else None,
+                snippet=clean_text(build_snippet(item.get("snippets"), item.get("description"))),
+                published=clean_text(published) if isinstance(published, str) else None,
                 provider_rank=len(hits),
             ))
     return hits

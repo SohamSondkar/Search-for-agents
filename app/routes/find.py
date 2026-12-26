@@ -10,7 +10,7 @@ from app.config import Settings, settings as shared_settings
 from app.schemas.models import FindRequest, FindResponse, FindResult, FindResultItem, SearchHit
 from app.services.freshness import parse_date
 from app.services.ranking import AUTHORITY, rank, role_focus, source_type, tokenize
-from app.services.search import SearchError, search
+from app.services.search import SearchError, clean_text, search
 from app.utils.find_cache import TTLCache
 
 MAX_RESULTS = 10
@@ -29,7 +29,7 @@ def get_settings() -> Settings:
 
 @router.post("/find", response_model=FindResponse)
 async def find(request: FindRequest, settings: Settings = Depends(get_settings)):
-    query = " ".join(request.query.split())
+    query = " ".join(clean_text(request.query).split())
     if not query:
         return error_reply(400, "unsupported", "query must not be blank")
     if request.source:
@@ -38,7 +38,8 @@ async def find(request: FindRequest, settings: Settings = Depends(get_settings))
     if not settings.YDC_API_KEY:
         return error_reply(503, "internal", "YDC_API_KEY is not set. Add it to your .env file.")
 
-    focus = role_focus(request.role)
+    role = clean_text(request.role) if request.role else None
+    focus = role_focus(role)
     hits = cache.get((query, focus))
     if hits is None:
         try:
@@ -48,7 +49,7 @@ async def find(request: FindRequest, settings: Settings = Depends(get_settings))
         if hits:
             cache.set((query, focus), hits, settings.CACHE_TTL_SECONDS)
 
-    ranked = rank(query, hits, role=request.role)
+    ranked = rank(query, hits, role=role)
     if request.freshness:
         ranked = apply_freshness(ranked, request.freshness.max_age_days)
     ranked = [r for r in ranked if len(r.url) <= 2000]  # one huge URL is no use to an agent
