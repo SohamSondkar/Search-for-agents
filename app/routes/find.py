@@ -11,6 +11,7 @@ from app.schemas.models import FindRequest, FindResponse, FindResult, FindResult
 from app.services.freshness import parse_date
 from app.services.ranking import AUTHORITY, rank, role_focus, source_type, tokenize
 from app.services.search import SearchError, clean_text, search
+from app.services.site_search import SiteError, search_site
 from app.utils.find_cache import TTLCache
 
 MAX_RESULTS = 10
@@ -27,27 +28,36 @@ def get_settings() -> Settings:
     return shared_settings
 
 
+def get_transport():
+    return None  # tests replace this to fake the site
+
+
 @router.post("/find", response_model=FindResponse)
-async def find(request: FindRequest, settings: Settings = Depends(get_settings)):
+async def find(request: FindRequest, settings: Settings = Depends(get_settings),
+               transport=Depends(get_transport)):
     query = " ".join(clean_text(request.query).split())
     if not query:
         return error_reply(400, "unsupported", "query must not be blank")
-    if request.source:
-        # The format of the benchmark's test-site search is not known yet
-        return error_reply(501, "unsupported", "source.search_url is not supported yet")
-    if not settings.YDC_API_KEY:
-        return error_reply(503, "internal", "YDC_API_KEY is not set. Add it to your .env file.")
-
     role = clean_text(request.role) if request.role else None
-    focus = role_focus(role)
-    hits = cache.get((query, focus))
-    if hits is None:
+    if request.source:
+        # search only that site, never the web; not cached, as it may be behind a login
+        cookie = request.account.cookie if request.account else None
         try:
-            hits = await gather_hits(query, focus, settings)
-        except SearchError as error:
-            return error_reply(502, "internal", str(error))
-        if hits:
-            cache.set((query, focus), hits, settings.CACHE_TTL_SECONDS)
+            hits = await search_site(request.source.search_url, query, cookie, transport)
+        except SiteError as error:
+            return error_reply(error.status, error.code, str(error))
+    else:
+        if not settings.YDC_API_KEY:
+            return error_reply(503, "internal", "YDC_API_KEY is not set. Add it to your .env file.")
+        focus = role_focus(role)
+        hits = cache.get((query, focus))
+        if hits is None:
+            try:
+                hits = await gather_hits(query, focus, settings)
+            except SearchError as error:
+                return error_reply(502, "internal", str(error))
+            if hits:
+                cache.set((query, focus), hits, settings.CACHE_TTL_SECONDS)
 
     ranked = rank(query, hits, role=role)
     if request.freshness:
