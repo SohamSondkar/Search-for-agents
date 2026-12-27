@@ -1,0 +1,22 @@
+# FastAPI and web framework
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+
+# Configuration
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# Testing
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+httpx>=0.24.0
+respx
+trustme>=1.1  # tests only: local HTTPS certificates
+
+# Production utilities
+python-dotenv>=1.0.0
+
+# M2 fetching and parsing
+beautifulsoup4>=4.12
+python-dateutil>=2.8
+playwright>=1.48
