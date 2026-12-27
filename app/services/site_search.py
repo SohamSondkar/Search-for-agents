@@ -1,14 +1,18 @@
 """Search one given site (source.search_url). Fallback: the official format is unpublished."""
 import asyncio
+import html
 import json
+import unicodedata
 from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 from bs4 import BeautifulSoup
 
 from app.schemas.models import SearchHit
 from app.services.fetcher import _download, _FetchError
+from app.services.parsing import _hidden_selectors, _is_hidden
 from app.services.ranking import tokenize
 from app.services.search import SearchError, clean_text
+from app.services.security import check_injection
 from app.utils.url_safety import DNSResolutionError, UnsafeURLError
 
 TIMEOUT_SECONDS = 15.0
@@ -57,8 +61,34 @@ def form_url(page_url: str, body: str, query: str) -> str | None:
     return None
 
 
-def make_hits(rows) -> list[SearchHit]:
-    hits, seen = [], set()
+def drop_hidden(soup: BeautifulSoup) -> None:
+    """Remove elements a reader cannot see (same rules as /inspect and /open)."""
+    selectors = _hidden_selectors(soup)
+    for tag in soup.find_all(True):
+        if not tag.decomposed and _is_hidden(tag, selectors):
+            tag.decompose()
+
+
+def plain(text: str, markup: bool = False) -> str:
+    """Decode entities and invisible characters, so the checker sees what is said."""
+    text = html.unescape(text)
+    if markup and "<" in text:
+        soup = BeautifulSoup(text, "html.parser")
+        drop_hidden(soup)
+        for tag in soup(["script", "style"]):
+            tag.decompose()
+        text = soup.get_text(" ")
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return " ".join(clean_text(text).split())
+
+
+def make_hits(rows, markup: bool = False) -> list[SearchHit]:
+    rows = [(url, plain(title, markup), plain(snippet, markup), date)
+            for url, title, snippet, date in rows]
+    # leave out any address whose title or text tries to give the agent orders
+    bad = {url for url, title, snippet, _ in rows
+           if check_injection(title) or check_injection(snippet)}
+    hits, seen = [], set(bad)
     for url, title, snippet, date in rows:
         if url in seen or url != clean_text(url) or len(url) > 2000:
             continue
@@ -69,7 +99,7 @@ def make_hits(rows) -> list[SearchHit]:
             continue
         seen.add(url)
         hits.append(SearchHit(
-            url=url, title=clean_text(title)[:300] or url, snippet=clean_text(snippet)[:500],
+            url=url, title=title[:300] or url, snippet=snippet[:500],
             published=clean_text(date) if date else None, provider_rank=len(hits)))
     return hits
 
@@ -94,11 +124,12 @@ def parse_json(page_url: str, data) -> list[SearchHit]:
             rows.append((url, text(item, "title", "name"),
                          text(item, "snippet", "description", "summary"),
                          text(item, "date", "published", "page_age")))
-    return make_hits(rows)
+    return make_hits(rows, markup=True)
 
 
 def parse_links(page_url: str, body: str) -> list[SearchHit]:
     soup = BeautifulSoup(body, "html.parser")
+    drop_hidden(soup)  # before <style> goes: its rules say what is hidden
     for tag in soup(["script", "style", "nav", "header", "footer", "template"]):
         tag.decompose()
     rows = []
