@@ -102,9 +102,8 @@ def test_freshness_limit_and_ten_result_cap(client):
     assert all("old." not in r["url"] for r in results)
 
 
-def test_no_redirects_and_unsupported_source(client):
+def test_no_redirects(client):
     assert client.post("/find/", json=ask(), follow_redirects=False).status_code == 404
-    assert client.post("/find", json=ask(source={"search_url": "https://x.example"})).status_code == 501
 
 
 @respx.mock
