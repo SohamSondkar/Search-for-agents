@@ -51,6 +51,8 @@ def form_url(page_url: str, body: str, query: str) -> str | None:
                  if i.get("name") and (i.get("type") or "").lower() == "hidden"]
         pairs.append((box["name"], query))
         target = urlsplit(urljoin(page_url, form.get("action") or page_url))
+        if target.netloc.lower() != urlsplit(page_url).netloc.lower():
+            continue  # never send the query to another site
         return urlunsplit(target._replace(query=urlencode(pairs), fragment=""))
     return None
 

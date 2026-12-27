@@ -37,6 +37,7 @@ def ask(handler, search_url, **extra):
     seen = []
 
     def connected(request):
+        assert request.method == "GET"
         seen.append(request)
         response = handler(request)
         response.extensions["network_stream"] = Peer(request.url.host)
@@ -94,6 +95,19 @@ def test_search_form_is_used():
     reply, seen = ask(handler, "https://s.test/")
     urls = [r["url"] for r in reply.json()["results"]]
     assert len(seen) == 2 and set(urls) == {"https://s.test/a", "https://s.test/b"}
+
+
+def test_form_pointing_to_another_site_is_ignored():
+    body = '<form action="https://other.test/go"><input name="q"></form>' + LINKS
+    reply, seen = ask(page(body), "https://s.test/")
+    assert reply.status_code == 200 and len(seen) == 1
+
+
+def test_password_is_never_sent():
+    account = {"username": "u", "password": "hunter2", "login_url": "https://s.test/login"}
+    reply, seen = ask(page(LINKS), "https://s.test/list", account=account)
+    assert len(seen) == 1 and "hunter2" not in str(seen[0].headers) + str(seen[0].url)
+    assert "hunter2" not in reply.text
 
 
 def test_plain_list_keeps_only_matches():
